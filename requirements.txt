@@ -1,0 +1,4 @@
+
+soundcard==0.4.3
+numpy==1.26.4
+pyinstaller>=6.0
