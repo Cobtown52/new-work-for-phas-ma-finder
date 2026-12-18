@@ -201,9 +201,20 @@ class AudioApp:
 
     def update_ui(self):
         try:
+            self._update_ui_once()
+        except Exception as exc:
+            self.status_var.set(f"UI error: {exc}")
+        finally:
+            self.root.after(UI_REFRESH_MS, self.update_ui)
+
+    def _update_ui_once(self):
+        try:
             while True:
                 packet = self.audio_queue.get_nowait()
-                if packet[0] == "ERROR":
+                # packet[0] is a numpy array for normal packets, so only compare
+                # to "ERROR" when it is actually a string (array == "ERROR" raises
+                # "truth value of an array is ambiguous" and kills the UI loop).
+                if isinstance(packet[0], str) and packet[0] == "ERROR":
                     self.status_var.set("Capture error")
                     self.stop_capture()
                     messagebox.showerror("Audio capture failed", packet[1])
@@ -228,7 +239,6 @@ class AudioApp:
             self.start_button.configure(state="normal")
             self.stop_button.configure(state="disabled")
             self.status_var.set("Stopped")
-        self.root.after(UI_REFRESH_MS, self.update_ui)
 
     def draw_wave(self):
         c = self.wave_canvas
