@@ -1,49 +1,26 @@
-PHASMO AUTO-ID — PHASE 1 AUDIO CAPTURE (Windows 11)
+PHASMO AUTO-ID — PHASE 2
 
-This build adds a local Windows playback-audio monitor for your headphones.
-It captures the selected output device using Windows WASAPI loopback via the
-SoundCard Python package. Audio chunks are analyzed in memory; no recordings
-are written to disk and no audio is uploaded.
+This version adds experimental audio-pattern detection and a recent-event list.
+It also uses a short audio queue and 100 ms UI refresh to reduce visible lag.
 
-WHAT IT DOES
-- Lists Windows playback loopback devices (choose your headphone output).
-- Starts/stops capture.
-- Shows live RMS/peak level and a recent waveform.
-- Reports a rough zero-crossing frequency estimate for signal diagnostics.
-
-WHAT IT DOES NOT DO YET
-- It does not classify footsteps, identify ghost sounds, measure ghost movement
-  speed, detect hunts, infer sanity, or eliminate ghosts from behavior.
-- The zero-crossing estimate is not a ghost-speed measurement.
-- This is the capture/diagnostics foundation for later recognition work.
-
-RUN LOCALLY
-1. Install Python 3.10+ (Python 3.12 recommended).
-2. Extract this folder.
-3. Double-click run.bat. It installs the listed packages and opens the monitor.
-4. Select your headphone playback device and click Start audio monitor.
-5. Play a video or game sound to verify the meter and waveform move.
-
-BUILD WINDOWS EXE USING GITHUB ACTIONS
-1. Upload the CONTENTS of this folder to your repository root, including .github.
-2. Open Actions.
-3. Select "Build Phasmo Auto-ID Windows EXE".
-4. Click Run workflow.
-5. Download artifact "PhasmoAutoID-Phase1-Windows-EXE".
-6. Extract and run PhasmoAutoID.exe.
-
-TROUBLESHOOTING
-- If no loopback devices appear, confirm your headphones are the active Windows
-  output device, then click Refresh.
-- If capture fails, restart the app and select another loopback entry for the
-  same headphone output.
-- Some Bluetooth/headset driver configurations expose multiple output devices.
-  Choose the one that actually plays Windows audio.
+IMPORTANT LIMITATIONS
+- This detects generic signal patterns only.
+- "Impact-like transient" is NOT confirmed footsteps.
+- "Repeated pulse pattern" is NOT confirmed ghost footsteps.
+- "Sustained / low-frequency sound" is NOT confirmed ghost speech or a hunt.
+- It does not identify ghosts or automatically eliminate candidates.
+- The event labels have low confidence and may be triggered by ordinary game sounds.
 
 PRIVACY
-- Processing is local.
-- The application does not save audio to files or transmit it.
-- Closing the application stops capture.
+Audio is processed in memory on your PC. It is not saved or uploaded by this program.
 
-The ghost evidence list included in this package is a starter reference and is
-not used by the Phase 1 audio monitor.
+BUILD
+Upload these files to the root of your GitHub repository, replacing the existing
+phasmo_autoid.py and requirements.txt, and adding/replacing:
+.github/workflows/build-windows.yml
+
+Then use GitHub Actions to run "Build Phasmo Auto-ID Windows EXE" and download
+the artifact "PhasmoAutoID-Phase2-Windows-EXE".
+
+No local Python installation is required. Do not run run.bat or install Python
+on your PC for this GitHub build workflow.
