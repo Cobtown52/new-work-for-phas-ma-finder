@@ -33,6 +33,8 @@ class AudioApp:
         self.last_wave = np.zeros(240, dtype=np.float32)
         self.last_metrics = {"rms": 0.0, "peak": 0.0, "zcr": 0.0, "centroid": 0.0}
         self.events = deque(maxlen=100)
+        self._shown_events = -1
+        self._shown_top = None
 
         self._build_ui()
         self.refresh_devices()
@@ -128,23 +130,26 @@ class AudioApp:
     def capture_loop(self, device):
         frames = int(SAMPLE_RATE * CHUNK_SECONDS)
         try:
-            while not self.stop_event.is_set():
-                audio = device.record(samplerate=SAMPLE_RATE, numframes=frames)
-                if audio is None or len(audio) == 0:
-                    continue
-                audio = np.asarray(audio, dtype=np.float32)
-                mono = audio.mean(axis=1) if audio.ndim > 1 else audio
-                mono = np.nan_to_num(mono)
-                metrics = self.analyze(mono)
-                packet = (mono[::max(1, len(mono)//240)][:240].copy(), metrics, time.time())
-                try:
-                    self.audio_queue.put_nowait(packet)
-                except queue.Full:
+            # One persistent stream instead of opening/closing the loopback
+            # device every chunk, which caused gaps and extra latency.
+            with device.recorder(samplerate=SAMPLE_RATE, blocksize=frames) as rec:
+                while not self.stop_event.is_set():
+                    audio = rec.record(numframes=frames)
+                    if audio is None or len(audio) == 0:
+                        continue
+                    audio = np.asarray(audio, dtype=np.float32)
+                    mono = audio.mean(axis=1) if audio.ndim > 1 else audio
+                    mono = np.nan_to_num(mono)
+                    metrics = self.analyze(mono)
+                    packet = (mono[::max(1, len(mono)//240)][:240].copy(), metrics, time.time())
                     try:
-                        self.audio_queue.get_nowait()
                         self.audio_queue.put_nowait(packet)
-                    except queue.Empty:
-                        pass
+                    except queue.Full:
+                        try:
+                            self.audio_queue.get_nowait()
+                            self.audio_queue.put_nowait(packet)
+                        except queue.Empty:
+                            pass
         except Exception as exc:
             try:
                 self.audio_queue.put_nowait(("ERROR", str(exc), time.time()))
@@ -231,9 +236,12 @@ class AudioApp:
         self.peak_var.set(f"Peak: {m['peak']:.4f}")
         self.features_var.set(f"Zero crossings: {m['zcr']:.3f}  •  Spectral centroid: {m['centroid']:.0f} Hz")
         self.level["value"] = min(100, m["rms"] * 1200)
-        self.event_list.delete(0, tk.END)
-        for event in self.events:
-            self.event_list.insert(tk.END, event)
+        if len(self.events) != self._shown_events or (self.events and self.events[0] != self._shown_top):
+            self.event_list.delete(0, tk.END)
+            for event in self.events:
+                self.event_list.insert(tk.END, event)
+            self._shown_events = len(self.events)
+            self._shown_top = self.events[0] if self.events else None
         self.draw_wave()
         if not self.running and self.capture_thread and not self.stop_event.is_set():
             self.start_button.configure(state="normal")
