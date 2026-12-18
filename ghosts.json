@@ -1,0 +1,242 @@
+[
+  {
+    "name": "Spirit",
+    "evidence": [
+      "EMF Level 5",
+      "Spirit Box",
+      "Ghost Writing"
+    ]
+  },
+  {
+    "name": "Wraith",
+    "evidence": [
+      "EMF Level 5",
+      "Spirit Box",
+      "DOTS"
+    ]
+  },
+  {
+    "name": "Phantom",
+    "evidence": [
+      "DOTS",
+      "Spirit Box",
+      "Ultraviolet"
+    ]
+  },
+  {
+    "name": "Poltergeist",
+    "evidence": [
+      "Spirit Box",
+      "Ultraviolet",
+      "Ghost Writing"
+    ]
+  },
+  {
+    "name": "Banshee",
+    "evidence": [
+      "DOTS",
+      "Ghost Orbs",
+      "Ultraviolet"
+    ]
+  },
+  {
+    "name": "Jinn",
+    "evidence": [
+      "EMF Level 5",
+      "Ultraviolet",
+      "Freezing"
+    ]
+  },
+  {
+    "name": "Mare",
+    "evidence": [
+      "Spirit Box",
+      "Ghost Orbs",
+      "Ghost Writing"
+    ]
+  },
+  {
+    "name": "Revenant",
+    "evidence": [
+      "Ghost Orbs",
+      "Ghost Writing",
+      "Freezing"
+    ]
+  },
+  {
+    "name": "Shade",
+    "evidence": [
+      "EMF Level 5",
+      "Ghost Writing",
+      "Freezing"
+    ]
+  },
+  {
+    "name": "Demon",
+    "evidence": [
+      "Freezing",
+      "Ultraviolet",
+      "Ghost Writing"
+    ]
+  },
+  {
+    "name": "Yurei",
+    "evidence": [
+      "Ghost Orbs",
+      "Freezing",
+      "DOTS"
+    ]
+  },
+  {
+    "name": "Oni",
+    "evidence": [
+      "EMF Level 5",
+      "Freezing",
+      "DOTS"
+    ]
+  },
+  {
+    "name": "Yokai",
+    "evidence": [
+      "Spirit Box",
+      "Ghost Orbs",
+      "DOTS"
+    ]
+  },
+  {
+    "name": "Hantu",
+    "evidence": [
+      "Ultraviolet",
+      "Ghost Orbs",
+      "Freezing"
+    ]
+  },
+  {
+    "name": "Goryo",
+    "evidence": [
+      "DOTS",
+      "Ultraviolet",
+      "EMF Level 5"
+    ]
+  },
+  {
+    "name": "Myling",
+    "evidence": [
+      "EMF Level 5",
+      "Ultraviolet",
+      "Ghost Writing"
+    ]
+  },
+  {
+    "name": "Onryo",
+    "evidence": [
+      "Spirit Box",
+      "Ghost Orbs",
+      "Freezing"
+    ]
+  },
+  {
+    "name": "The Twins",
+    "evidence": [
+      "EMF Level 5",
+      "Spirit Box",
+      "Freezing"
+    ]
+  },
+  {
+    "name": "Raiju",
+    "evidence": [
+      "EMF Level 5",
+      "Ghost Orbs",
+      "DOTS"
+    ]
+  },
+  {
+    "name": "Obake",
+    "evidence": [
+      "EMF Level 5",
+      "Ultraviolet",
+      "Ghost Orbs"
+    ]
+  },
+  {
+    "name": "The Mimic",
+    "evidence": [
+      "Spirit Box",
+      "Ultraviolet",
+      "Freezing"
+    ]
+  },
+  {
+    "name": "Moroi",
+    "evidence": [
+      "Spirit Box",
+      "Ghost Writing",
+      "Freezing"
+    ]
+  },
+  {
+    "name": "Deogen",
+    "evidence": [
+      "DOTS",
+      "Ghost Writing",
+      "Spirit Box"
+    ]
+  },
+  {
+    "name": "Thaye",
+    "evidence": [
+      "Ghost Orbs",
+      "Ghost Writing",
+      "DOTS"
+    ]
+  },
+  {
+    "name": "Gallu",
+    "evidence": [
+      "EMF Level 5",
+      "Ultraviolet",
+      "Spirit Box"
+    ]
+  },
+  {
+    "name": "Dayan",
+    "evidence": [
+      "EMF Level 5",
+      "Ghost Orbs",
+      "Spirit Box"
+    ]
+  },
+  {
+    "name": "Obambo",
+    "evidence": [
+      "Ghost Writing",
+      "Ultraviolet",
+      "DOTS"
+    ]
+  },
+  {
+    "name": "Aswang",
+    "evidence": [
+      "DOTS",
+      "Freezing",
+      "Ghost Writing"
+    ]
+  },
+  {
+    "name": "Deildegast",
+    "evidence": [
+      "EMF Level 5",
+      "Ghost Writing",
+      "DOTS"
+    ]
+  },
+  {
+    "name": "Kormos",
+    "evidence": [
+      "Ghost Orbs",
+      "Spirit Box",
+      "Ultraviolet"
+    ]
+  }
+]
