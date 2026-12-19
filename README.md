@@ -1,16 +1,21 @@
-# Phasmo Auto-ID — Phase 3
+# Phasmo Auto-ID — Phase 3.1
 
-Standalone Windows audio analysis companion for Phasmophobia.
-
-## Phase 3 features
-- Windows loopback audio capture from the selected playback device.
-- Live RMS/peak, zero-crossing, spectral-centroid and waveform display.
-- Experimental transient onset tracking.
-- Repeated-event cadence (events per minute), mean interval, and timing-variation estimate.
-- No audio recording, upload, game-file modification, or game-memory access.
+## What this version does
+- Captures Windows playback audio through a loopback device.
+- Displays live RMS, peak, zero-crossing, spectral-centroid, and waveform information.
+- Detects impact-like audio onsets and measures the time between repeated onsets.
+- Reports cadence, median gap, timing variation, and a deliberately limited confidence label.
+- Keeps sustained/low-frequency sound alerts on a separate cooldown.
 
 ## Important limitations
-These are generic audio-signal measurements. An impact-like onset is not proof of a footstep. A repeated cadence is not proof of ghost movement. Audio alone does not reliably establish a hunt, identify a ghost, or provide movement speed in game units. Do not eliminate ghosts based on these experimental labels.
+These are experimental audio patterns, not confirmed footsteps. Parabolic Microphone pings, equipment interactions, environmental sounds, and game effects can resemble impact-like onsets. Confidence is capped at moderate because audio timing alone cannot identify the source. This build does not confirm hunts, identify ghosts, or estimate in-game movement speed.
 
-## Build
-Push this repository to GitHub. The GitHub Actions workflow builds the Windows executable. Download the artifact from the completed Actions run.
+No audio is saved or uploaded. The app does not modify Phasmophobia or its files.
+
+## Build on GitHub
+1. Upload/commit the project files to your repository, including `.github/workflows/build-windows.yml`.
+2. Open the repository's **Actions** tab.
+3. Select **Build Phasmo Auto-ID Windows EXE** and choose **Run workflow**.
+4. Download the artifact `PhasmoAutoID-Phase3.1-Windows-EXE` after the run succeeds.
+
+Dependencies are installed by GitHub Actions; Python does not need to be installed on your PC.

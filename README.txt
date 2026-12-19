@@ -1,16 +1,21 @@
-PHASMO AUTO-ID — PHASE 3
+# Phasmo Auto-ID — Phase 3.1
 
-Phase 3 adds experimental repeated-event analysis to the working audio capture engine.
+## What this version does
+- Captures Windows playback audio through a loopback device.
+- Displays live RMS, peak, zero-crossing, spectral-centroid, and waveform information.
+- Detects impact-like audio onsets and measures the time between repeated onsets.
+- Reports cadence, median gap, timing variation, and a deliberately limited confidence label.
+- Keeps sustained/low-frequency sound alerts on a separate cooldown.
 
-Features:
-- Select a Windows loopback playback device.
-- Live audio level and waveform.
-- Detect impact-like audio onsets.
-- Measure repeated-event cadence, mean gap, and timing consistency.
+## Important limitations
+These are experimental audio patterns, not confirmed footsteps. Parabolic Microphone pings, equipment interactions, environmental sounds, and game effects can resemble impact-like onsets. Confidence is capped at moderate because audio timing alone cannot identify the source. This build does not confirm hunts, identify ghosts, or estimate in-game movement speed.
 
-IMPORTANT: These are generic signal heuristics, not confirmed footsteps, ghost movement, hunts, or ghost identities. Audio cadence is not movement speed in game units. Do not use these labels alone to eliminate ghosts.
+No audio is saved or uploaded. The app does not modify Phasmophobia or its files.
 
-No audio is saved or uploaded. The app does not modify Phasmophobia files or memory.
+## Build on GitHub
+1. Upload/commit the project files to your repository, including `.github/workflows/build-windows.yml`.
+2. Open the repository's **Actions** tab.
+3. Select **Build Phasmo Auto-ID Windows EXE** and choose **Run workflow**.
+4. Download the artifact `PhasmoAutoID-Phase3.1-Windows-EXE` after the run succeeds.
 
-BUILDING:
-Push the repository to GitHub. Open Actions, wait for Build Windows EXE to complete, then download the generated artifact.
+Dependencies are installed by GitHub Actions; Python does not need to be installed on your PC.
