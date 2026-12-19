@@ -1,26 +1,16 @@
-PHASMO AUTO-ID — PHASE 2
+PHASMO AUTO-ID — PHASE 3
 
-This version adds experimental audio-pattern detection and a recent-event list.
-It also uses a short audio queue and 100 ms UI refresh to reduce visible lag.
+Phase 3 adds experimental repeated-event analysis to the working audio capture engine.
 
-IMPORTANT LIMITATIONS
-- This detects generic signal patterns only.
-- "Impact-like transient" is NOT confirmed footsteps.
-- "Repeated pulse pattern" is NOT confirmed ghost footsteps.
-- "Sustained / low-frequency sound" is NOT confirmed ghost speech or a hunt.
-- It does not identify ghosts or automatically eliminate candidates.
-- The event labels have low confidence and may be triggered by ordinary game sounds.
+Features:
+- Select a Windows loopback playback device.
+- Live audio level and waveform.
+- Detect impact-like audio onsets.
+- Measure repeated-event cadence, mean gap, and timing consistency.
 
-PRIVACY
-Audio is processed in memory on your PC. It is not saved or uploaded by this program.
+IMPORTANT: These are generic signal heuristics, not confirmed footsteps, ghost movement, hunts, or ghost identities. Audio cadence is not movement speed in game units. Do not use these labels alone to eliminate ghosts.
 
-BUILD
-Upload these files to the root of your GitHub repository, replacing the existing
-phasmo_autoid.py and requirements.txt, and adding/replacing:
-.github/workflows/build-windows.yml
+No audio is saved or uploaded. The app does not modify Phasmophobia files or memory.
 
-Then use GitHub Actions to run "Build Phasmo Auto-ID Windows EXE" and download
-the artifact "PhasmoAutoID-Phase2-Windows-EXE".
-
-No local Python installation is required. Do not run run.bat or install Python
-on your PC for this GitHub build workflow.
+BUILDING:
+Push the repository to GitHub. Open Actions, wait for Build Windows EXE to complete, then download the generated artifact.

@@ -8,7 +8,7 @@ from tkinter import ttk, messagebox
 import numpy as np
 import soundcard as sc
 
-APP_TITLE = "Phasmo Auto-ID — Phase 2"
+APP_TITLE = "Phasmo Auto-ID — Phase 3"
 SAMPLE_RATE = 48000
 CHUNK_SECONDS = 0.10
 UI_REFRESH_MS = 100
@@ -18,8 +18,8 @@ class AudioApp:
     def __init__(self, root):
         self.root = root
         self.root.title(APP_TITLE)
-        self.root.geometry("650x650")
-        self.root.minsize(560, 560)
+        self.root.geometry("700x760")
+        self.root.minsize(600, 650)
         self.root.attributes("-topmost", True)
 
         self.audio_queue = queue.Queue(maxsize=5)
@@ -28,7 +28,9 @@ class AudioApp:
         self.running = False
         self.last_event_time = 0.0
         self.energy_history = deque(maxlen=30)
-        self.event_times = deque(maxlen=12)
+        self.event_times = deque(maxlen=20)
+        self.was_above_burst = False
+        self.last_cadence_text = "Cadence: waiting for repeated events"
         self.noise_floor = 0.002
         self.last_wave = np.zeros(240, dtype=np.float32)
         self.last_metrics = {"rms": 0.0, "peak": 0.0, "zcr": 0.0, "centroid": 0.0}
@@ -44,7 +46,7 @@ class AudioApp:
     def _build_ui(self):
         pad = {"padx": 12, "pady": 5}
         ttk.Label(self.root, text="PHASMO AUTO-ID", font=("Segoe UI", 17, "bold")).pack(pady=(12, 0))
-        ttk.Label(self.root, text="Phase 2 • Audio event detection (experimental)", foreground="#666").pack(pady=(0, 10))
+        ttk.Label(self.root, text="Phase 3 • Audio behavior analysis (experimental)", foreground="#666").pack(pady=(0, 10))
 
         device_frame = ttk.LabelFrame(self.root, text="Audio input")
         device_frame.pack(fill="x", **pad)
@@ -73,6 +75,15 @@ class AudioApp:
         ttk.Label(meter, textvariable=self.peak_var).pack(anchor="w", padx=8)
         ttk.Label(meter, textvariable=self.features_var, foreground="#555").pack(anchor="w", padx=8, pady=(0, 6))
 
+        behavior = ttk.LabelFrame(self.root, text="Repeated-event analysis")
+        behavior.pack(fill="x", **pad)
+        self.cadence_var = tk.StringVar(value="Cadence: waiting for repeated events")
+        self.regularity_var = tk.StringVar(value="Timing consistency: not enough events")
+        self.speed_var = tk.StringVar(value="Movement speed: not estimated from audio")
+        ttk.Label(behavior, textvariable=self.cadence_var).pack(anchor="w", padx=8, pady=(6, 2))
+        ttk.Label(behavior, textvariable=self.regularity_var).pack(anchor="w", padx=8, pady=2)
+        ttk.Label(behavior, textvariable=self.speed_var, foreground="#555").pack(anchor="w", padx=8, pady=(2, 6))
+
         event_frame = ttk.LabelFrame(self.root, text="Detected audio patterns")
         event_frame.pack(fill="both", expand=True, **pad)
         self.event_list = tk.Listbox(event_frame, height=10, font=("Consolas", 10))
@@ -85,8 +96,8 @@ class AudioApp:
 
         ttk.Label(
             self.root,
-            text=("Experimental signal heuristics only: 'impact-like', 'repeated pulse', and 'sustained sound' "
-                  "are not confirmed footsteps, voices, hunts, or ghost identities. No audio is saved or uploaded."),
+            text=("Experimental audio analysis only. Repeated impacts are described as footstep-like cadence, not confirmed footsteps. "
+                  "This version does not confirm hunts, identify ghosts, or calculate movement speed. No audio is saved or uploaded."),
             wraplength=610, justify="left", foreground="#555"
         ).pack(fill="x", padx=14, pady=(2, 12))
 
@@ -132,7 +143,7 @@ class AudioApp:
         try:
             # One persistent stream instead of opening/closing the loopback
             # device every chunk, which caused gaps and extra latency.
-            with device.recorder(samplerate=SAMPLE_RATE, blocksize=frames) as rec:
+            with device.recorder(samplerate=SAMPLE_RATE, channels=2) as rec:
                 while not self.stop_event.is_set():
                     audio = rec.record(numframes=frames)
                     if audio is None or len(audio) == 0:
@@ -172,37 +183,68 @@ class AudioApp:
         return {"rms": rms, "peak": peak, "zcr": zcr, "centroid": centroid}
 
     def classify_pattern(self, metrics, now):
+        """Track transient onsets and cadence; labels are deliberately non-definitive."""
         rms = metrics["rms"]
         self.energy_history.append(rms)
         if len(self.energy_history) < 8:
             return
+
         recent = list(self.energy_history)
         baseline = max(0.0015, float(np.percentile(recent, 35)))
         self.noise_floor = 0.95 * self.noise_floor + 0.05 * baseline
         threshold = max(0.008, self.noise_floor * 2.8)
+        above = rms > threshold and metrics["peak"] > max(0.025, threshold * 1.8)
 
-        is_burst = rms > threshold and metrics["peak"] > max(0.025, threshold * 1.8)
-        if is_burst:
+        # Record only the rising edge of a burst, not every 100 ms chunk it spans.
+        if above and not self.was_above_burst and now - self.last_event_time > 0.18:
             self.event_times.append(now)
-
-        # Count bursts in a short window; this is a generic pulse pattern, not footsteps.
-        while self.event_times and now - self.event_times[0] > 2.2:
-            self.event_times.popleft()
-
-        label = None
-        confidence = None
-        if is_burst and now - self.last_event_time > EVENT_COOLDOWN:
-            if len(self.event_times) >= 3:
-                label, confidence = "Repeated pulse pattern", "low"
-            else:
-                label, confidence = "Impact-like transient", "low"
-        elif rms > max(0.012, self.noise_floor * 3.5) and metrics["zcr"] < 0.12:
-            label, confidence = "Sustained / low-frequency sound", "low"
-
-        if label:
             self.last_event_time = now
             stamp = time.strftime("%H:%M:%S", time.localtime(now))
-            self.events.appendleft(f"{stamp}  {label}  [confidence: {confidence}]")
+            self.events.appendleft(f"{stamp}  Impact-like audio onset  [experimental]")
+        self.was_above_burst = above
+
+        while self.event_times and now - self.event_times[0] > 8.0:
+            self.event_times.popleft()
+
+        if len(self.event_times) >= 3:
+            times = np.asarray(self.event_times, dtype=float)
+            intervals = np.diff(times)
+            # Ignore implausibly close onsets that are likely one sound split across chunks.
+            intervals = intervals[(intervals >= 0.20) & (intervals <= 4.0)]
+            if len(intervals) >= 2:
+                mean_interval = float(np.mean(intervals))
+                cv = float(np.std(intervals) / mean_interval) if mean_interval > 0 else 1.0
+                cadence = 60.0 / mean_interval if mean_interval > 0 else 0.0
+                self.cadence_var.set(f"Cadence: {cadence:.1f} events/min  •  Mean gap: {mean_interval:.2f} s")
+                if cv < 0.20:
+                    consistency = "Fairly regular"
+                    label = "Regular repeated-event cadence"
+                elif cv < 0.45:
+                    consistency = "Somewhat variable"
+                    label = "Variable repeated-event cadence"
+                else:
+                    consistency = "Irregular"
+                    label = "Irregular repeated-event cadence"
+                self.regularity_var.set(f"Timing consistency: {consistency}  (variation {cv:.2f})")
+                # Do not present cadence as in-game movement speed.
+                self.speed_var.set("Movement speed: not estimated — audio cadence is not distance or m/s")
+                if above and now - self.last_event_time > EVENT_COOLDOWN:
+                    stamp = time.strftime("%H:%M:%S", time.localtime(now))
+                    self.events.appendleft(f"{stamp}  {label}  [low confidence]")
+            else:
+                self.cadence_var.set("Cadence: collecting more separated events")
+        elif len(self.event_times) > 0:
+            self.cadence_var.set(f"Cadence: {len(self.event_times)} event(s) detected; need more to measure")
+            self.regularity_var.set("Timing consistency: not enough events")
+        else:
+            self.cadence_var.set("Cadence: waiting for repeated events")
+            self.regularity_var.set("Timing consistency: not enough events")
+
+        if rms > max(0.012, self.noise_floor * 3.5) and metrics["zcr"] < 0.12:
+            if now - self.last_event_time > EVENT_COOLDOWN:
+                stamp = time.strftime("%H:%M:%S", time.localtime(now))
+                self.events.appendleft(f"{stamp}  Sustained / low-frequency sound  [low confidence]")
+                self.last_event_time = now
 
     def update_ui(self):
         try:
