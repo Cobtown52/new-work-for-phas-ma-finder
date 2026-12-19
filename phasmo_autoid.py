@@ -1,8 +1,10 @@
+import csv
 import queue
 import sys
 import threading
 import time
 from collections import deque
+from pathlib import Path
 import tkinter as tk
 from tkinter import ttk, messagebox
 
@@ -10,9 +12,10 @@ import numpy as np
 import soundcard as sc
 
 from ghost_data import EVIDENCE
-from ghost_logic import OnsetDetector, CadenceTracker, rank_ghosts, DEFAULT_CAL_BPM
+from ghost_logic import (OnsetDetector, CadenceTracker, StepMonitor, rank_ghosts,
+                         bpm_to_speed, DEFAULT_CAL_BPM, STANDARD_SPEED)
 
-APP_TITLE = "Phasmo Auto-ID — Phase 3.2"
+APP_TITLE = "Phasmo Auto-ID — Phase 3.3"
 SAMPLE_RATE = 48000
 CHUNK_SECONDS = 0.10
 UI_REFRESH_MS = 100
@@ -51,6 +54,10 @@ class AudioApp:
         self.onset_queue = queue.Queue()          # precise footstep onset times (stream clock)
         self.onset_ratio = 3.5
         self.tracker = CadenceTracker()
+        self.monitor = StepMonitor()
+        self.hunt_history = []            # start pace (steps/min) of each finished hunt
+        self._current_in_history = False
+        self._monitor_sig = None
         self.hunting = False
         self._key_state = {}
         self._ghost_sig = None
@@ -72,7 +79,10 @@ class AudioApp:
         tab = ttk.Frame(nb)
         ghost_tab = ttk.Frame(nb)
         nb.add(tab, text="  Audio  ")
+        monitor_tab = ttk.Frame(nb)
+        nb.add(monitor_tab, text="  Step Monitor  ")
         nb.add(ghost_tab, text="  Ghost ID  ")
+        self._build_monitor_tab(monitor_tab)
         self._build_ghost_tab(ghost_tab)
 
         device_frame = ttk.LabelFrame(tab, text="Audio input")
@@ -125,7 +135,7 @@ class AudioApp:
 
         ttk.Label(
             tab,
-            text=("Phase 3.2 experimental. Audio timing is only a clue: player footsteps, Parabolic Microphone pings and game effects can look like ghost steps. "
+            text=("Phase 3.3 experimental. Audio timing is only a clue: player footsteps, Parabolic Microphone pings and game effects can look like ghost steps. "
                   "Ghost ID gives a ranked shortlist, never a confirmation. No audio is saved or uploaded."),
             wraplength=610, justify="left", foreground="#555"
         ).pack(fill="x", padx=14, pady=(2, 12))
@@ -154,6 +164,9 @@ class AudioApp:
             return
         self.stop_event.clear()
         self._reset_hunt_state()
+        self.monitor.reset()
+        self._monitor_sig = None
+        self._drain_onsets()
         self.running = True
         self.start_button.configure(state="disabled")
         self.stop_button.configure(state="normal")
@@ -361,7 +374,8 @@ class AudioApp:
         top.pack(fill="x", **pad)
         self.hunt_button = ttk.Button(top, text="Hunt started  (F8)", command=self.toggle_hunt)
         self.hunt_button.pack(side="left")
-        ttk.Button(top, text="Reset  (F9)", command=self.reset_hunt).pack(side="left", padx=8)
+        ttk.Button(top, text="Clear this hunt  (F9)", command=self.reset_hunt).pack(side="left", padx=8)
+        ttk.Button(top, text="New contract", command=self.new_contract).pack(side="left")
         self.hunt_status_var = tk.StringVar(value="No hunt recorded")
         ttk.Label(top, textvariable=self.hunt_status_var).pack(side="right")
 
@@ -370,7 +384,9 @@ class AudioApp:
         self.pace_var = tk.StringVar(value="Mark the hunt start with F8, then stay hidden and listen")
         self.pace_sum_var = tk.StringVar(value="")
         ttk.Label(live, textvariable=self.pace_var, font=("Segoe UI", 10, "bold")).pack(anchor="w", padx=8, pady=(6, 2))
-        ttk.Label(live, textvariable=self.pace_sum_var, foreground="#555").pack(anchor="w", padx=8, pady=(0, 6))
+        ttk.Label(live, textvariable=self.pace_sum_var, foreground="#555").pack(anchor="w", padx=8, pady=(0, 2))
+        self.hist_var = tk.StringVar(value="")
+        ttk.Label(live, textvariable=self.hist_var, foreground="#555").pack(anchor="w", padx=8, pady=(0, 6))
 
         details = ttk.LabelFrame(parent, text="Hunt details (all optional, more = better)")
         details.pack(fill="x", **pad)
@@ -409,15 +425,21 @@ class AudioApp:
     def _on_sensitivity(self, _value=None):
         self.onset_ratio = float(self.sens_var.get())
 
-    def _reset_hunt_state(self):
-        self.hunting = False
-        self.tracker.reset()
-        self._ghost_sig = None
+    def _drain_onsets(self):
         try:
             while True:
                 self.onset_queue.get_nowait()
         except queue.Empty:
             pass
+
+    def _reset_hunt_state(self):
+        """Clear the CURRENT hunt only (past hunts are kept for the aging check)."""
+        self.hunting = False
+        self.tracker.reset()
+        if self._current_in_history and self.hunt_history:
+            self.hunt_history.pop()
+        self._current_in_history = False
+        self._ghost_sig = None
         if hasattr(self, "hunt_button"):
             self.hunt_button.configure(text="Hunt started  (F8)")
             self.hunt_status_var.set("No hunt recorded")
@@ -426,17 +448,18 @@ class AudioApp:
         if self.hunting or force_end:
             self.hunting = False
             self.hunt_button.configure(text="Hunt started  (F8)")
-            self.hunt_status_var.set(f"Hunt recorded ({self.tracker.steps} steps heard)")
+            summary = self.tracker.summary(self._parse_cal())
+            if summary and not self._current_in_history:
+                self.hunt_history.append(summary["start"] * self._parse_cal() / STANDARD_SPEED)
+                self._current_in_history = True
+            self.hunt_status_var.set(f"Hunt #{len(self.hunt_history)} recorded ({self.tracker.steps} steps heard)")
+            self._ghost_sig = None
             return
         if not self.running:
             self.hunt_status_var.set("Start capture on the Audio tab first")
             return
         self.tracker.reset()
-        try:
-            while True:
-                self.onset_queue.get_nowait()
-        except queue.Empty:
-            pass
+        self._current_in_history = False
         self.hunting = True
         self._ghost_sig = None
         self.hunt_button.configure(text="Hunt ended  (F8)")
@@ -444,6 +467,155 @@ class AudioApp:
 
     def reset_hunt(self):
         self._reset_hunt_state()
+
+    def new_contract(self):
+        """Forget every hunt (use between contracts, since Thaye resets each game)."""
+        self._reset_hunt_state()
+        self.hunt_history.clear()
+        self.monitor.reset()
+        self._monitor_sig = None
+
+    def _history_speeds(self, cal):
+        hist = self.hunt_history[:-1] if self._current_in_history else self.hunt_history
+        return [bpm_to_speed(b, cal) for b in hist]
+
+    # ------------------------------------------------------------------
+    # Step Monitor tab
+    # ------------------------------------------------------------------
+    def _build_monitor_tab(self, parent):
+        pad = {"padx": 12, "pady": 5}
+        top = ttk.Frame(parent)
+        top.pack(fill="x", **pad)
+        self.rate_var = tk.StringVar(value="— steps/sec")
+        ttk.Label(top, textvariable=self.rate_var, font=("Segoe UI", 30, "bold")).pack(anchor="w")
+        self.rate_sub_var = tk.StringVar(value="Waiting for footsteps (runs on its own, no F8 needed)")
+        ttk.Label(top, textvariable=self.rate_sub_var, foreground="#555").pack(anchor="w")
+
+        row = ttk.Frame(parent)
+        row.pack(fill="x", **pad)
+        self.speedup_var = tk.StringVar(value="Speedup  ×1.00")
+        ttk.Label(row, textvariable=self.speedup_var, font=("Segoe UI", 16, "bold")).pack(side="left")
+        self.state_label = ttk.Label(row, text="", font=("Segoe UI", 12, "bold"))
+        self.state_label.pack(side="left", padx=14)
+        self.mon_detail_var = tk.StringVar(value="")
+        ttk.Label(parent, textvariable=self.mon_detail_var, foreground="#555").pack(anchor="w", padx=14)
+
+        chart = ttk.LabelFrame(parent, text="Steps per second — last 40 s")
+        chart.pack(fill="both", expand=True, **pad)
+        self.mon_canvas = tk.Canvas(chart, height=250, background="#101820", highlightthickness=0)
+        self.mon_canvas.pack(fill="both", expand=True, padx=8, pady=8)
+
+        ev = ttk.LabelFrame(parent, text="Speed changes")
+        ev.pack(fill="x", **pad)
+        self.mon_events = tk.Listbox(ev, height=7, font=("Consolas", 10))
+        self.mon_events.pack(fill="x", padx=8, pady=8)
+
+        bottom = ttk.Frame(parent)
+        bottom.pack(fill="x", padx=12, pady=(0, 8))
+        ttk.Button(bottom, text="Reset monitor", command=self._reset_monitor).pack(side="left")
+        ttk.Button(bottom, text="Save step log (CSV)", command=self.save_step_log).pack(side="left", padx=8)
+        self.mon_status_var = tk.StringVar(value="")
+        ttk.Label(bottom, textvariable=self.mon_status_var, foreground="#555").pack(side="left", padx=8)
+
+    def _reset_monitor(self):
+        self.monitor.reset()
+        self._monitor_sig = None
+        self.mon_status_var.set("")
+
+    def save_step_log(self):
+        rows = self.monitor.rows()
+        if not rows:
+            self.mon_status_var.set("Nothing to save yet")
+            return
+        folder = Path.home() / "Documents"
+        if not folder.exists():
+            folder = Path.home()
+        path = folder / f"phasmo_step_log_{time.strftime('%Y%m%d_%H%M%S')}.csv"
+        cal = self._parse_cal()
+        try:
+            with open(path, "w", newline="", encoding="utf-8") as f:
+                w = csv.writer(f)
+                w.writerow(["stream_time_s", "interval_s", "steps_per_sec", "speed_m_s", "speedup_ratio"])
+                for t, iv, rate, ratio in rows:
+                    w.writerow([f"{t:.3f}", f"{iv:.3f}", f"{rate:.3f}", f"{bpm_to_speed(rate * 60, cal):.3f}", f"{ratio:.3f}"])
+            self.mon_status_var.set(f"Saved: {path}")
+        except OSError as exc:
+            self.mon_status_var.set(f"Could not save: {exc}")
+
+    def _update_monitor_tab(self, cal):
+        mon = self.monitor
+        silent = time.time() - self._last_onset_wall if self._last_onset_wall else None
+        if mon.rate is None:
+            self.rate_var.set("— steps/sec")
+            if mon.steps:
+                self.rate_sub_var.set(f"{mon.steps} step(s) heard — need a few more in a row")
+            return
+        live = silent is not None and silent < mon.GAP_RESET
+        sps = mon.rate
+        shown = f"{sps:.2f} steps/sec" if live else f"{sps:.2f} steps/sec  (last)"
+        self.rate_var.set(shown)
+        self.rate_sub_var.set(f"{sps * 60:.0f} steps/min   ≈   {bpm_to_speed(sps * 60, cal):.2f} m/s   "
+                              f"•   steps in this run: {mon.run_steps}")
+        if mon.baseline is not None:
+            self.speedup_var.set(f"Speedup  ×{mon.ratio:.2f}")
+            st = mon.state()
+            colour = {"steady": "#2e7d32", "speeding up": "#d35400", "slowing down": "#1f6fb2"}.get(st, "#c0392b")
+            self.state_label.configure(text=st, foreground=colour)
+            self.mon_detail_var.set(
+                f"Run start {mon.baseline:.2f} steps/s ({bpm_to_speed(mon.baseline * 60, cal):.2f} m/s)   •   "
+                f"highest speedup this run ×{mon.run_peak:.2f}   •   "
+                f"×1.65 = normal line-of-sight maximum")
+        sig = (mon.steps, round(cal), live)
+        if sig == self._monitor_sig:
+            return
+        self._monitor_sig = sig
+        self.mon_events.delete(0, tk.END)
+        for t, text in reversed(mon.events[-40:]):
+            self.mon_events.insert(tk.END, f"{int(t // 60):02d}:{t % 60:04.1f}   {text}")
+        self._draw_monitor_chart()
+
+    def _draw_monitor_chart(self):
+        c = self.mon_canvas
+        c.delete("all")
+        w = max(50, c.winfo_width())
+        h = max(50, c.winfo_height())
+        left, right, top, bottom = 38, 10, 10, 20
+        pw, ph = w - left - right, h - top - bottom
+        pts = self.monitor.points
+        window = 40.0
+        t_end = pts[-1][0] if pts else window
+        t_start = t_end - window
+        vis = [(t, r) for t, r in pts if t >= t_start]
+        ymax = max(4.0, (max(r for _, r in vis) * 1.15) if vis else 4.0)
+
+        def X(t):
+            return left + (t - t_start) / window * pw
+
+        def Y(v):
+            return top + ph - (v / ymax) * ph
+
+        for v in range(0, int(ymax) + 1):
+            y = Y(v)
+            c.create_line(left, y, w - right, y, fill="#223040")
+            c.create_text(left - 6, y, text=str(v), fill="#9fb3c8", anchor="e", font=("Segoe UI", 8))
+        c.create_text(left, h - 8, text="-40 s", fill="#9fb3c8", anchor="w", font=("Segoe UI", 8))
+        c.create_text(w - right, h - 8, text="now", fill="#9fb3c8", anchor="e", font=("Segoe UI", 8))
+        base = self.monitor.baseline
+        if base:
+            c.create_line(left, Y(base), w - right, Y(base), fill="#4c8dff", dash=(4, 3))
+            c.create_text(left + 4, Y(base) - 7, text="run start", fill="#4c8dff", anchor="w", font=("Segoe UI", 8))
+            cap = base * self.monitor.LOS_MAX
+            if cap <= ymax:
+                c.create_line(left, Y(cap), w - right, Y(cap), fill="#e5534b", dash=(4, 3))
+                c.create_text(left + 4, Y(cap) - 7, text="×1.65 line-of-sight cap", fill="#e5534b",
+                              anchor="w", font=("Segoe UI", 8))
+        if len(vis) >= 2:
+            coords = []
+            for t, r in vis:
+                coords.extend((X(t), Y(r)))
+            c.create_line(*coords, fill="#62d6a8", width=2)
+            for t, r in vis:
+                c.create_oval(X(t) - 2, Y(r) - 2, X(t) + 2, Y(r) + 2, fill="#62d6a8", outline="")
 
     def _poll_hotkeys(self):
         """Global F8/F9 so you never have to alt-tab out of the game (Windows only)."""
@@ -480,13 +652,15 @@ class AudioApp:
         try:
             while True:
                 t = self.onset_queue.get_nowait()
+                self.monitor.add(t)
+                self._last_onset_wall = time.time()
                 if self.hunting:
                     self.tracker.add(t)
-                    self._last_onset_wall = time.time()
         except queue.Empty:
             pass
 
         cal = self._parse_cal()
+        self._update_monitor_tab(cal)
         if self.hunting or self.tracker.steps:
             latest = self.tracker.latest(cal)
             if latest:
@@ -507,12 +681,15 @@ class AudioApp:
         sanity = self._parse_sanity()
         found = tuple(n for n, v in self.found_vars.items() if v.get())
         ruled = tuple(n for n, v in self.ruled_vars.items() if v.get())
-        sig = (len(self.tracker.readings), sanity, found, ruled, cal)
+        history = self._history_speeds(cal)
+        past = [bpm_to_speed(b, cal) for b in self.hunt_history]
+        self.hist_var.set("Hunts this contract (start m/s): " + "  →  ".join(f"{v:.2f}" for v in past) if past else "")
+        sig = (len(self.tracker.readings), sanity, found, ruled, cal, tuple(round(h, 2) for h in history), self._current_in_history)
         if sig == self._ghost_sig:
             return
         self._ghost_sig = sig
 
-        results = rank_ghosts(summary, sanity, found, ruled)
+        results = rank_ghosts(summary, sanity, found, ruled, history)
         self._results = results
         self.result_list.delete(0, tk.END)
         if not summary and sanity is None and not found and not ruled:

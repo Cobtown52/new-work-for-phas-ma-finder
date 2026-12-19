@@ -1,33 +1,27 @@
-# Phasmo Auto-ID — Phase 3.2
+# Phasmo Auto-ID — Phase 3.3
 
-## What this version does
-- Everything from Phase 3.1 (Audio tab): loopback capture, live signal, impact cadence analysis.
-- NEW "Ghost ID" tab: measures ghost footstep pace during a hunt, converts it to an estimated
-  speed (m/s), and ranks all 30 ghosts using reference data (speed, hunt-sanity threshold, evidence).
+## Tabs
+- Audio: loopback capture, live signal, impact cadence (unchanged from 3.1).
+- Step Monitor (NEW): always-on footstep monitor. Shows steps/sec, steps/min, estimated m/s,
+  the speedup versus how the walk started (x1.00 = same speed), a 40 s chart with the
+  x1.65 line-of-sight cap, and a log of speed changes (speeding up, at cap, slowed down,
+  sudden jump). No F8 needed. A pause of 2 s starts a new run with a new baseline.
+  "Save step log (CSV)" writes every step to your Documents folder.
+- Ghost ID: F8 = hunt start/end. Ranks the 30 ghosts from footstep speed, hunt sanity and evidence.
+  NEW: Thaye checks (its speed and hunt-sanity limit fall together as it ages, and later hunts are
+  slower), using the hunts you record this contract. Use "New contract" between games.
 
-## How to use it in a game
-1. Audio tab: choose your playback device, press Start capture.
-2. When a hunt starts, press F8 (works while Phasmophobia has focus). Hide and stay still.
-3. When the hunt ends, press F8 again. F9 clears the hunt.
-4. Optional but helpful: type your team's average sanity at hunt start, and tick any evidence found
-   or ruled out. Each narrows the list.
-5. Read the Suspects list. Click a ghost to see its evidence and tell.
+## Reading the Step Monitor
+- Gradual climb to about x1.65: normal line-of-sight acceleration.
+- Instant jump to ~x3: Revenant-style. Slides with distance or object use: Deogen / Deildegast.
+- Falls back to x1.00 when the ghost loses sight of you.
+- Footstep pace uses a calibration (default 115 steps/min = 1.7 m/s). Adjust it on the Ghost ID tab.
 
-## Limits (please read)
-- Speed only separates ghosts that move differently. A normal 1.7 m/s ghost matches ~16 ghosts.
-  Revenant/Deogen/Thaye/Deildegast (slow or fast), Twins, Jinn/Raiju (fast), Hantu etc. narrow well.
+## Limits
+- Speed only narrows the list; about 16 ghosts walk at 1.7 m/s.
 - Player footsteps, Parabolic Microphone pings and game effects can look like ghost steps.
-- Footstep rate -> speed uses a calibration (default 115 steps/min = 1.7 m/s). Sources vary between
-  ~115 and ~120. If a known normal ghost reads off, adjust the calibration box.
 - Results are relative likelihoods, not a confirmation. No audio is saved or uploaded.
 
-## Files
-- phasmo_autoid.py  app + UI
-- ghost_logic.py    footstep timing, cadence -> speed, ranking
-- ghost_data.py     reference sheet data for all 30 ghosts (edit here when the game updates)
-- ghosts.json       old evidence-only list from Phase 1 (no longer used)
-
 ## Build on GitHub
-1. Upload ALL files above (keep .github/workflows/build-windows.yml in that folder).
-2. Actions tab -> "Build Phasmo Auto-ID Windows EXE" -> Run workflow.
-3. Download artifact PhasmoAutoID-Phase3.2-Windows-EXE.
+Upload every file (keep .github/workflows/build-windows.yml in that folder), run the
+"Build Phasmo Auto-ID Windows EXE" workflow, download PhasmoAutoID-Phase3.3-Windows-EXE.

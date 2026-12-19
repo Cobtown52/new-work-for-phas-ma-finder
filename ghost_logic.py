@@ -112,6 +112,146 @@ class CadenceTracker:
 
 
 # --------------------------------------------------------------------------
+# Live step monitor (always on): steps/sec, speed-up ratio, line-of-sight ramps
+# --------------------------------------------------------------------------
+class StepMonitor:
+    """
+    Tracks footstep rate continuously. A 'run' is a stretch of steps with no gap longer
+    than GAP_RESET seconds; each run gets its own baseline (its first steady steps), so
+    speed-ups are measured relative to how that ghost started walking.
+    """
+    GAP_RESET = 2.0      # s of silence that ends a run
+    SMOOTH = 3           # intervals used for the live rate (median -> ignores one bad step)
+    SPEEDUP_ON = 1.12    # ratio that counts as "speeding up"
+    LOS_MAX = 1.65      # ghosts cap at ~1.65x their base speed with line of sight
+    HISTORY_S = 120.0
+
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.onsets = []
+        self.run_start = 0
+        self.points = []          # (t, steps_per_sec) for the chart
+        self.baseline = None      # steps/sec at the start of the current run
+        self.rate = None
+        self.ratio = 1.0
+        self.peak_ratio = 1.0
+        self.peak_rate = None
+        self.run_peak = 1.0       # highest ratio this run (does not reset on slow-down)
+        self.events = []          # (stream_time, text)
+        self.runs = []            # finished/ongoing run summaries
+        self._speeding = False
+        self._jumped = False
+        self._announced_max = False
+        self._rows = []           # (t, interval, rate, ratio) for CSV export
+
+    @property
+    def steps(self):
+        return len(self.onsets)
+
+    @property
+    def run_steps(self):
+        return len(self.onsets) - self.run_start
+
+    def _log(self, t, text):
+        self.events.append((t, text))
+
+    def add(self, t):
+        if self.onsets and t - self.onsets[-1] > self.GAP_RESET:
+            self._end_run()
+            self.run_start = len(self.onsets)
+            self.baseline = None
+            self.ratio = 1.0
+            self.peak_ratio = 1.0
+            self.run_peak = 1.0
+            self._speeding = False
+            self._jumped = False
+            self._announced_max = False
+        prev = self.onsets[-1] if self.onsets else None
+        self.onsets.append(t)
+        run = self.onsets[self.run_start:]
+        if len(run) < 3:
+            return
+        iv_all = np.diff(run)
+        recent = iv_all[-self.SMOOTH:]
+        recent = recent[(recent >= MIN_STEP_INTERVAL) & (recent <= MAX_STEP_INTERVAL)]
+        if len(recent) == 0:
+            return
+        rate = 1.0 / float(np.median(recent))
+        self.rate = rate
+        self.points.append((t, rate))
+        while self.points and t - self.points[0][0] > self.HISTORY_S:
+            self.points.pop(0)
+
+        if self.baseline is None:
+            if len(iv_all) >= 4:      # first 4 intervals of the run = how it started
+                first = iv_all[:4]
+                first = first[(first >= MIN_STEP_INTERVAL) & (first <= MAX_STEP_INTERVAL)]
+                if len(first):
+                    self.baseline = 1.0 / float(np.median(first))
+                    self.peak_rate = rate
+                    self.runs.append({"start": run[0], "baseline": self.baseline, "peak_ratio": 1.0, "steps": len(run)})
+                    self._log(run[0], f"run started at {self.baseline:.2f} steps/s")
+            self._rows.append((t, (t - prev) if prev else 0.0, rate, 1.0))
+            return
+
+        self.ratio = rate / self.baseline
+        self._rows.append((t, (t - prev) if prev else 0.0, rate, self.ratio))
+        if self.ratio > self.peak_ratio:
+            self.peak_ratio = self.ratio
+            self.peak_rate = rate
+        self.run_peak = max(self.run_peak, self.ratio)
+        if self.runs:
+            self.runs[-1]["peak_ratio"] = self.run_peak
+            self.runs[-1]["steps"] = len(run)
+
+        # --- events ---
+        jump = False
+        if len(iv_all) >= 6:
+            before = 1.0 / float(np.median(iv_all[-6:-3]))
+            jump = rate / before >= 1.8
+        if jump and not self._jumped:
+            self._jumped = True
+            self._speeding = True
+            self._announced_max = True
+            self._log(t, f"sudden jump  x{rate / before:.2f}  (not a gradual line-of-sight ramp)")
+        elif not self._speeding and self.ratio >= self.SPEEDUP_ON:
+            self._speeding = True
+            self._log(t, f"speeding up  x{self.ratio:.2f}")
+        if (self._speeding and not self._announced_max
+                and self.LOS_MAX * 0.94 <= self.ratio <= self.LOS_MAX * 1.12):
+            self._announced_max = True
+            self._log(t, f"at the x{self.LOS_MAX:.2f} line-of-sight cap  (x{self.ratio:.2f})")
+        if self._speeding and self.peak_ratio >= 1.2 and self.ratio <= 0.85 * self.peak_ratio:
+            self._speeding = False
+            self._jumped = False
+            self._announced_max = False
+            self._log(t, f"slowed back down  x{self.ratio:.2f}  (lost line of sight?)")
+            self.peak_ratio = self.ratio
+
+    def _end_run(self):
+        pass
+
+    def state(self):
+        """Short human text for the current trend."""
+        if self.baseline is None:
+            return "measuring…"
+        if self.ratio > self.LOS_MAX * 1.12:
+            return "above normal line-of-sight speed-up"
+        if self.ratio >= self.LOS_MAX * 0.94:
+            return "at line-of-sight max"
+        if self.ratio >= self.SPEEDUP_ON:
+            return "speeding up"
+        if self.ratio <= 0.88:
+            return "slowing down"
+        return "steady"
+
+    def rows(self):
+        return list(self._rows)
+
+
+# --------------------------------------------------------------------------
 # Ghost ranking
 # --------------------------------------------------------------------------
 def _intervals(g, with_los):
@@ -139,12 +279,27 @@ def _fit(v, intervals):
     return math.exp(-0.5 * (best / SPEED_TOL) ** 2)
 
 
-def rank_ghosts(summary=None, sanity=None, found=(), ruled_out=()):
+# Ghosts whose hunt START speed can legitimately differ from one hunt to the next
+VARIES_BETWEEN_HUNTS = {
+    "Thaye", "Hantu", "Moroi", "Deogen", "Deildegast", "Jinn", "Raiju", "The Twins",
+    "Dayan", "Gallu", "Obambo", "Kormos", "The Mimic",
+}
+
+
+def thaye_sanity_limit(speed):
+    """Thaye's hunt threshold falls with age as its speed falls (75%/2.75 -> 15%/1.0).
+    Linear interpolation between those two published endpoints (an approximation)."""
+    age = min(1.0, max(0.0, (2.75 - speed) / 1.75))
+    return 75.0 - 60.0 * age
+
+
+def rank_ghosts(summary=None, sanity=None, found=(), ruled_out=(), history=()):
     """
     summary    CadenceTracker.summary() dict, or None
     sanity     average team sanity (%) when the hunt began, or None
     found      evidence types the player has confirmed
     ruled_out  evidence types the player has ruled out
+    history    start speeds (m/s) of earlier hunts this contract, oldest first
     Returns a list of dicts sorted best-first: name, score, share, reasons, note.
     """
     found, ruled_out = set(found), set(ruled_out)
@@ -177,6 +332,25 @@ def rank_ghosts(summary=None, sanity=None, found=(), ruled_out=()):
                 reasons.append(f"hunted at {sanity:g}% (> {g['hunt_max']}%)")
             else:
                 reasons.append("sanity OK")
+
+        # Thaye ages: threshold and speed fall together, and later hunts are slower.
+        if g["name"] == "Thaye" and summary and sanity is not None:
+            lim = thaye_sanity_limit(summary["start"])
+            if sanity > lim + 8:
+                score *= 0.15
+                reasons.append(f"at this speed Thaye's limit is ~{lim:.0f}%")
+            else:
+                reasons.append("sanity matches its age")
+        hist = [h for h in history if h]
+        if summary and hist:
+            allh = hist + [summary["start"]]
+            spread = max(allh) - min(allh)
+            if g["name"] == "Thaye" and len(allh) >= 2 and allh[-1] < allh[0] - 0.2:
+                score *= 2.5
+                reasons.append("speed falling hunt to hunt (aging)")
+            elif g["name"] not in VARIES_BETWEEN_HUNTS and spread > 0.35:
+                score *= 0.2
+                reasons.append("start speed changed between hunts")
 
         if g["name"] == "The Mimic":
             score *= 0.5                           # rare, and copies others
